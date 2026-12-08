@@ -235,9 +235,10 @@ createConnection(std::shared_ptr<nabto::client::Context> context,
 }
 
 // The udp tunnel CoAP API (experimental) mirrors the tcp tunnel one: The
-// services are found below /udp-tunnels instead of /tcp-tunnels.
+// services are found below /experimental/udp-tunnels instead of
+// /tcp-tunnels.
 static std::string services_path(bool udp) {
-  return udp ? "/udp-tunnels/services" : "/tcp-tunnels/services";
+  return udp ? "/experimental/udp-tunnels/services" : "/tcp-tunnels/services";
 }
 
 static void get_service(std::shared_ptr<nabto::client::Connection> connection,
