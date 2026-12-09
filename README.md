@@ -42,30 +42,32 @@ have to match the library.
 
 ## UDP Tunnels (experimental)
 
-Nabto Edge UDP tunnels and the `--udp` mode of this client are
-experimental: They can change in future releases without notice.
+Nabto Edge UDP tunnels and the `--experimental-udp` option of this client
+are experimental: The option, its behavior and the protocol behind it can
+change or be removed in a future release without notice.
 
-With `--udp` the client tunnels UDP instead of TCP. It is used with a UDP
-tunnel device, a device application which offers UDP services through the
-experimental UDP tunnel feature of the Nabto Edge Embedded SDK.
+With `--experimental-udp` the client tunnels UDP instead of TCP. It is used
+with a UDP tunnel device, a device application which offers UDP services
+through the experimental UDP tunnel feature of the Nabto Edge Embedded SDK.
 
 ```
-edge_tunnel_client --pair-local --udp
-edge_tunnel_client --udp --services
-edge_tunnel_client --udp --service <service>:<port>
+edge_tunnel_client --pair-local --experimental-udp
+edge_tunnel_client --experimental-udp --services
+edge_tunnel_client --experimental-udp --service <service>:<port>
 ```
 
-  * `--pair-local --udp` scans the local network for UDP tunnel devices
-    (mDNS subtype `udptunnel`) instead of TCP tunnel devices. The other
-    pairing modes are the same with and without `--udp`.
-  * `--udp --services` lists the UDP services of the device.
-  * `--udp --service <service>:<port>` opens a UDP tunnel to the service
+  * `--pair-local --experimental-udp` scans the local network for UDP
+    tunnel devices (mDNS subtype `udptunnel`) instead of TCP tunnel devices.
+    The other pairing modes are the same with and without
+    `--experimental-udp`.
+  * `--experimental-udp --services` lists the UDP services of the device.
+  * `--experimental-udp --service <service>:<port>` opens a UDP tunnel to the service
     and prints the local UDP endpoint. UDP packets sent to
     `127.0.0.1:<port>` reach the service on the device side and the
     replies come back to the sender. Without `:<port>` an ephemeral port
     is used. The option can be given several times.
 
-Without `--udp` the client works as before.
+Without `--experimental-udp` the client works as before.
 
 The client libraries checked in under `lib/` are older than UDP tunnels
 and do not have the UDP tunnel functions, so this version of the client

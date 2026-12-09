@@ -44,18 +44,22 @@ Example usage based on ssh:
  3. Connect to the SSH server through the tunnel. On the client side: ssh 127.0.0.1 -p <port>.
     A SSH connection is now opened to the ssh server running on the device.
 
-Experimental: UDP tunnels
+EXPERIMENTAL: UDP tunnels
 
-With --udp the client tunnels UDP instead of TCP and is used with a udp
-tunnel device application. --pair-local --udp pairs with a udp tunnel
-device on the local network, --udp --services lists the UDP services of
-the device and --udp --service <service>[:<port>] opens a UDP tunnel. UDP
-packets sent to 127.0.0.1:<port> reach the service on the device side
+Nabto Edge UDP tunnels and the --experimental-udp option are an
+experimental feature. The option, its behavior and the protocol behind it
+can change or be removed in a future release without notice.
+
+With --experimental-udp the client tunnels UDP instead of TCP and is used
+with a udp tunnel device application.
+  --pair-local --experimental-udp                    pairs with a udp tunnel
+                                                     device on the local network.
+  --experimental-udp --services                      lists the UDP services of
+                                                     the device.
+  --experimental-udp --service <service>[:<port>]    opens a UDP tunnel.
+UDP packets sent to 127.0.0.1:<port> reach the service on the device side
 and the replies come back to the sender. Like UDP itself the tunnel can
 lose and reorder packets.
-
-Nabto Edge UDP tunnels and the --udp mode are experimental: They can
-change in future releases without notice.
 )";
 
 void PrintGeneralHelp() { std::cout << generalHelp << std::endl; }
@@ -477,13 +481,13 @@ int main(int argc, char **argv) {
       "ssh service and listen for connections to it on the local TCP port 4242",
       cxxopts::value<std::vector<std::string>>(services));
 
-  options.add_options("UDP Tunnelling (experimental)")(
-      "udp",
-      "Use UDP tunnels instead of TCP tunnels. --services lists the UDP "
-      "services of the device, --service <service>[:<port>] creates a UDP "
-      "tunnel to the service and listens on the local UDP port and "
-      "--pair-local scans for udp tunnel devices. Other options are not "
-      "affected. UDP tunnels are experimental and can change without notice.");
+  options.add_options("UDP Tunnelling (EXPERIMENTAL)")(
+      "experimental-udp",
+      "EXPERIMENTAL, can change or be removed without notice. Use UDP "
+      "tunnels instead of TCP tunnels. --services lists the UDP services of "
+      "the device, --service <service>[:<port>] creates a UDP tunnel to the "
+      "service and listens on the local UDP port and --pair-local scans for "
+      "udp tunnel devices. Other options are not affected.");
 
   try {
     auto result = options.parse(argc, argv);
@@ -535,7 +539,7 @@ int main(int argc, char **argv) {
     context->setLogger(std::make_shared<MyLogger>());
     context->setLogLevel(result["log-level"].as<std::string>());
 
-    bool udp = result.count("udp") > 0;
+    bool udp = result.count("experimental-udp") > 0;
 
     if (result.count("pair-local")) {
       if (!interactive_pair(context, udp ? "udptunnel" : "tcptunnel")) {

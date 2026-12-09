@@ -208,6 +208,14 @@ nabto_client_udp_tunnel_new(NabtoClientConnection *connection);
 /**
  * Free a udp tunnel. A tunnel which is not stopped is stopped first, see
  * nabto_client_udp_tunnel_stop.
+ *
+ * As for the other handles of the SDK, the tunnel is freed when no other
+ * thread is inside a function which was called with it, and it is not used
+ * afterwards: the application waits for such calls to return before it
+ * calls free. There is one exception. A tunnel can be freed in the callback
+ * of one of its futures, also when the future was resolved by a call which
+ * has not returned yet on another thread, such as the
+ * nabto_client_udp_tunnel_stop which cancelled an open.
  * @param tunnel [in] The tunnel to free.
  */
 NABTO_CLIENT_DECL_PREFIX void NABTO_CLIENT_API
@@ -286,8 +294,8 @@ nabto_client_udp_tunnel_set_fragment_threshold(NabtoClientUdpTunnel *tunnel, siz
  *  - NABTO_CLIENT_EC_PRIVILEGED_PORT if the local port is privileged.
  *  - NABTO_CLIENT_EC_INVALID_STATE if the tunnel is opening or open already,
  *    the tunnel is not changed.
- *  - NABTO_CLIENT_EC_INVALID_ARGUMENT if the service id is empty or contains
- *    '/', a service id is one CoAP path segment.
+ *  - NABTO_CLIENT_EC_INVALID_ARGUMENT if the service id is empty, contains
+ *    '/' or is longer than 255 bytes, a service id is one CoAP path segment.
  *
  * @param tunnel [in]     The tunnel.
  * @param future [in]     The future.
@@ -304,6 +312,7 @@ nabto_client_udp_tunnel_open(NabtoClientUdpTunnel *tunnel, NabtoClientFuture *fu
  *
  * Future status:
  *  - NABTO_CLIENT_EC_OK if the tunnel was closed.
+ *  - NABTO_CLIENT_EC_STOPPED if the tunnel is stopped or was closed before.
  *  - NABTO_CLIENT_EC_INVALID_STATE if the tunnel has not been opened.
  *
  * @param tunnel [in] The tunnel.
