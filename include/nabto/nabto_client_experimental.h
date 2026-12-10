@@ -134,6 +134,10 @@ NABTO_CLIENT_DECL_PREFIX NabtoClientError NABTO_CLIENT_API
 NABTO_CLIENT_EC_DEVICE_INTERNAL_ERROR_value();
 NABTO_CLIENT_DECL_PREFIX NabtoClientError NABTO_CLIENT_API
 NABTO_CLIENT_EC_PRIVILEGED_PORT_value();
+NABTO_CLIENT_DECL_PREFIX NabtoClientError NABTO_CLIENT_API
+NABTO_CLIENT_EC_CERTIFICATE_VERIFICATION_FAILED_value();
+NABTO_CLIENT_DECL_PREFIX NabtoClientError NABTO_CLIENT_API
+NABTO_CLIENT_EC_RESPONSE_TOO_LARGE_value();
 
 /**
  * Helper functions for log messages, this way the layout of the log message
@@ -163,6 +167,173 @@ NABTO_CLIENT_DECL_PREFIX NabtoClientConnectionEvent NABTO_CLIENT_API
 NABTO_CLIENT_CONNECTION_EVENT_CHANNEL_CHANGED_value();
 NABTO_CLIENT_DECL_PREFIX NabtoClientConnectionEvent NABTO_CLIENT_API
 NABTO_CLIENT_CONNECTION_EVENT_WAITING_FOR_ATTACH_value();
+
+/*****************
+ * Udp tunnels
+ ******************/
+
+/**
+ * @intro UDP Tunnelling
+ *
+ * The UDP Tunnelling API gives a client application access to UDP services on the device's network
+ * through a Nabto connection. The client opens a tunnel to a service by its id and gets a local UDP
+ * port on 127.0.0.1. An existing UDP client application talks to the service by sending to that
+ * port, and the replies of the service come back from it. Neither the client application nor the
+ * service has to know about Nabto. See the [UDP tunnel
+ * guide](/docs/developer/guides/udp-tunnels/intro.html) for an introduction.
+ *
+ * UDP tunnels are unreliable like UDP itself: Packets can be lost and reordered. A packet which is
+ * delivered is delivered exactly as it was sent. Use the [TCP tunnel
+ * feature](/docs/developer/api-reference/plain-c-client-sdk/tcp_tunnelling/Introduction.html) for
+ * TCP services.
+ *
+ * The UDP Tunnelling API is experimental, it is declared in nabto_client_experimental.h and can
+ * change in future releases without notice.
+ */
+
+/**
+ * A udp tunnel forwards udp packets between a local udp socket and a udp
+ * service on the device, see udp_tunnels.md in the protocol documentation.
+ * Each udp source which sends to the local socket gets its own flow on the
+ * device, replies are sent back to the source. Udp tunnels are unreliable,
+ * packets can be lost or reordered.
+ */
+typedef struct NabtoClientUdpTunnel_ NabtoClientUdpTunnel;
+
+/**
+ * Create a udp tunnel.
+ * @param connection [in]  The connection to make the tunnel on, it has to be
+ * kept alive until the tunnel has been closed.
+ * @return  Tunnel handle if the tunnel could be created, NULL otherwise.
+ */
+NABTO_CLIENT_DECL_PREFIX NabtoClientUdpTunnel *NABTO_CLIENT_API
+nabto_client_udp_tunnel_new(NabtoClientConnection *connection);
+
+/**
+ * Free a udp tunnel. A tunnel which is not stopped is stopped first, see
+ * nabto_client_udp_tunnel_stop.
+ *
+ * As for the other handles of the SDK, the tunnel is freed when no other
+ * thread is inside a function which was called with it, and it is not used
+ * afterwards: the application waits for such calls to return before it
+ * calls free. There is one exception. A tunnel can be freed in the callback
+ * of one of its futures, also when the future was resolved by a call which
+ * has not returned yet on another thread, such as the
+ * nabto_client_udp_tunnel_stop which cancelled an open.
+ * @param tunnel [in] The tunnel to free.
+ */
+NABTO_CLIENT_DECL_PREFIX void NABTO_CLIENT_API
+nabto_client_udp_tunnel_free(NabtoClientUdpTunnel *tunnel);
+
+/**
+ * Stop a udp tunnel. Stop cancels open and close. The tunnel cannot be used
+ * after it has been stopped. While the connection is open the device is
+ * asked to close the flows of the tunnel, also a flow whose creation is
+ * answered after the stop, but the requests are not awaited.
+ * @param tunnel [in]  The tunnel.
+ */
+NABTO_CLIENT_DECL_PREFIX void NABTO_CLIENT_API
+nabto_client_udp_tunnel_stop(NabtoClientUdpTunnel *tunnel);
+
+/**
+ * Set the fragment threshold of a udp tunnel.
+ *
+ * The fragment threshold is the largest udp payload the tunnel sends to the
+ * device as one packet. A udp payload of at most the threshold is sent as one
+ * datagram, a larger payload is split into fragments of at most the threshold
+ * plus one byte each. No packet the tunnel sends carries more than the
+ * threshold plus a header of up to 12 bytes, so a lower threshold makes every
+ * packet of the tunnel smaller. A payload which would need more than 255
+ * fragments is dropped. Each fragment has a header of 4 to 11 bytes, so with
+ * a threshold below 11 bytes a payload larger than the threshold can be
+ * dropped because no fragment data fits.
+ *
+ * The fragment threshold is not the device's max datagram size: The max
+ * datagram size, which the device tells when a flow is created, decides
+ * which udp payloads get through at all, payloads larger than it are dropped.
+ * The fragment threshold decides which of those get through in one packet.
+ *
+ * The default is 1024 bytes and valid values are 1 to 1423 bytes. 1423 bytes
+ * plus the header is the largest packet a device with the default receive
+ * buffer accepts. A packet larger than the default only gets through if the
+ * network path between the client and the device carries it. On a path which
+ * does not, every payload which results in such a packet is lost. Payloads
+ * which are sent in smaller packets still get through, also larger payloads
+ * which are split into fragments the path carries.
+ *
+ * The threshold only applies to what the client sends, the device has its
+ * own for the packets it sends. The client receives packets of any size it
+ * supports, whatever its own threshold is.
+ *
+ * The threshold can only be set before the first call to
+ * nabto_client_udp_tunnel_open. After any call to open, successful or not,
+ * it cannot be changed.
+ *
+ * @param tunnel [in]  The tunnel.
+ * @param bytes [in]   The fragment threshold in bytes.
+ * @retval NABTO_CLIENT_EC_OK if the threshold was set.
+ * @retval NABTO_CLIENT_EC_INVALID_ARGUMENT if the threshold is less than 1 or
+ * larger than 1423, the threshold is not changed.
+ * @retval NABTO_CLIENT_EC_INVALID_STATE if nabto_client_udp_tunnel_open has
+ * been called, successful or not, or the tunnel is stopped, the threshold is
+ * not changed.
+ */
+NABTO_CLIENT_DECL_PREFIX NabtoClientError NABTO_CLIENT_API
+nabto_client_udp_tunnel_set_fragment_threshold(NabtoClientUdpTunnel *tunnel, size_t bytes);
+
+/**
+ * Open a udp tunnel to a service on the device. The service is looked up
+ * with CoAP before the local udp socket is opened, no datagram is sent if the
+ * lookup fails.
+ *
+ * Future status:
+ *  - NABTO_CLIENT_EC_OK if the tunnel is open.
+ *  - NABTO_CLIENT_EC_NOT_FOUND if the device does not have the service or
+ *    does not support udp tunnels.
+ *  - NABTO_CLIENT_EC_FORBIDDEN if the device does not allow the client to use
+ *    the service.
+ *  - NABTO_CLIENT_EC_STOPPED if the tunnel is stopped.
+ *  - NABTO_CLIENT_EC_NOT_CONNECTED if the connection is not established.
+ *  - NABTO_CLIENT_EC_PORT_IN_USE if the local port is in use.
+ *  - NABTO_CLIENT_EC_PRIVILEGED_PORT if the local port is privileged.
+ *  - NABTO_CLIENT_EC_INVALID_STATE if the tunnel is opening or open already,
+ *    the tunnel is not changed.
+ *  - NABTO_CLIENT_EC_INVALID_ARGUMENT if the service id is empty, contains
+ *    '/' or is longer than 255 bytes, a service id is one CoAP path segment.
+ *
+ * @param tunnel [in]     The tunnel.
+ * @param future [in]     The future.
+ * @param service [in]    The id of the udp tunnel service on the device.
+ * @param localPort [in]  The local udp port on 127.0.0.1, 0 lets the SDK
+ *                        choose the port.
+ */
+NABTO_CLIENT_DECL_PREFIX void NABTO_CLIENT_API
+nabto_client_udp_tunnel_open(NabtoClientUdpTunnel *tunnel, NabtoClientFuture *future, const char *service, uint16_t localPort);
+
+/**
+ * Close a udp tunnel. The local socket is closed and the device is asked to
+ * close the open flows.
+ *
+ * Future status:
+ *  - NABTO_CLIENT_EC_OK if the tunnel was closed.
+ *  - NABTO_CLIENT_EC_STOPPED if the tunnel is stopped or was closed before.
+ *  - NABTO_CLIENT_EC_INVALID_STATE if the tunnel has not been opened.
+ *
+ * @param tunnel [in] The tunnel.
+ * @param future [in] The future.
+ */
+NABTO_CLIENT_DECL_PREFIX void NABTO_CLIENT_API
+nabto_client_udp_tunnel_close(NabtoClientUdpTunnel *tunnel, NabtoClientFuture *future);
+
+/**
+ * Get the local udp port of an open tunnel.
+ * @param tunnel [in]      The tunnel.
+ * @param localPort [out]  The port number.
+ * @retval NABTO_CLIENT_EC_OK if ok.
+ * @retval NABTO_CLIENT_EC_INVALID_STATE if the tunnel is not open.
+ */
+NABTO_CLIENT_DECL_PREFIX NabtoClientError NABTO_CLIENT_API
+nabto_client_udp_tunnel_get_local_port(NabtoClientUdpTunnel *tunnel, uint16_t *localPort);
 
 #ifdef __cplusplus
 } // extern C
