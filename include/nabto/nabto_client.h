@@ -159,6 +159,10 @@ NABTO_CLIENT_DECL_PREFIX extern const NabtoClientError
     NABTO_CLIENT_EC_DEVICE_INTERNAL_ERROR;
 NABTO_CLIENT_DECL_PREFIX extern const NabtoClientError
     NABTO_CLIENT_EC_PRIVILEGED_PORT;
+NABTO_CLIENT_DECL_PREFIX extern const NabtoClientError
+    NABTO_CLIENT_EC_CERTIFICATE_VERIFICATION_FAILED;
+NABTO_CLIENT_DECL_PREFIX extern const NabtoClientError
+    NABTO_CLIENT_EC_RESPONSE_TOO_LARGE;
 
 /*
  * @Deprecated
@@ -241,6 +245,9 @@ typedef struct NabtoClientLogMessage_ {
 
 /**
  * Callback from the NabtoClient when a new log message is available.
+ *
+ * The callback must not call any nabto_client_* functions, see
+ * nabto_client_set_log_callback.
  */
 typedef void (*NabtoClientLogCallback)(const NabtoClientLogMessage *message,
                                        void *data);
@@ -412,7 +419,8 @@ nabto_client_connection_stop(NabtoClientConnection *connection);
  * the client and the device.
  * ```
  * - KeepAliveInterval: unsigned integer in milliseconds, default 30000
- * - KeepAliveRetryInterval: unsigned integer in milliseconds, default 2000
+ * - KeepAliveRetryInterval: unsigned integer in milliseconds greater than 0,
+ *   default 2000
  * - KeepAliveMaxRetries: unsigned integer default 15
  * ```
  *
@@ -980,6 +988,8 @@ nabto_client_connection_get_local_channel_error_code(
  * the basestation.
  * @retval NABTO_CLIENT_EC_CONNECTION_REFUSED  if the client could not connect
  * to the basestation.
+ * @retval NABTO_CLIENT_EC_CERTIFICATE_VERIFICATION_FAILED  if the TLS
+ * certificate of the basestation could not be verified.
  */
 NABTO_CLIENT_DECL_PREFIX NabtoClientError NABTO_CLIENT_API
 nabto_client_connection_get_remote_channel_error_code(
@@ -1114,6 +1124,7 @@ nabto_client_listener_connection_event(NabtoClientListener *listener,
  * @retval NABTO_CLIENT_EC_OK if ok.
  * @retval NABTO_CLIENT_EC_INVALID_STATE if the listener is already initialized
  * or some other invalid state.
+ * @retval NABTO_CLIENT_EC_STOPPED if the client context is stopped.
  */
 NABTO_CLIENT_DECL_PREFIX NabtoClientError NABTO_CLIENT_API
 nabto_client_connection_events_init_listener(NabtoClientConnection *connection,
@@ -1397,6 +1408,8 @@ nabto_client_coap_set_request_payload(NabtoClientCoap *coap,
  *  - NABTO_CLIENT_EC_OK if the coap request was made and a statusCode exists.
  *  - NABTO_CLIENT_EC_TIMEOUT if the request timed out (took more than 2
  * minutes.)
+ *  - NABTO_CLIENT_EC_RESPONSE_TOO_LARGE if the response payload is larger
+ *    than 1 MiB.
  *  - NABTO_CLIENT_EC_STOPPED if the coap request or a parent object is stopped.
  *  - NABTO_CLIENT_EC_NOT_CONNECTED if the connection is not established yet.
  *
@@ -1608,6 +1621,8 @@ typedef enum NabtoClientMdnsAction_ {
  * @param listener [in]  The listener.
  * @param subtype [in]  The subtype to find.
  * @return NABTO_CLIENT_EC_OK if ok.
+ *         NABTO_CLIENT_EC_INVALID_STATE if the listener is already initialized.
+ *         NABTO_CLIENT_EC_STOPPED if the client is stopped.
  */
 NABTO_CLIENT_DECL_PREFIX NabtoClientError NABTO_CLIENT_API
 nabto_client_mdns_resolver_init_listener(NabtoClient *client,
@@ -1945,10 +1960,14 @@ NABTO_CLIENT_DECL_PREFIX const char *NABTO_CLIENT_API nabto_client_version();
  * Set a log callback.
  *
  * The log callback is called synchronously from the core, this means it is not
- * allowed to call any nabto_client_* functions from the log callback as that
- * would result in a deadlock. If it is needed to react on a log message, a
- * queue is needed such that the invocation of the nabto client SDK can occur
- * from another thread.
+ * allowed to call any nabto_client_* functions from the log callback, including
+ * nabto_client_set_log_callback, as that would result in a deadlock. If it is
+ * needed to react on a log message, a queue is needed such that the invocation
+ * of the nabto client SDK can occur from another thread.
+ *
+ * When this function returns, calls to the previous log callback which were in
+ * progress have finished, so the previous callback and its data are not used
+ * anymore.
  *
  * To ensure safe operation, always call nabto_client_set_log_callback(client,
  * NULL, NULL) to unregister the log callback before it becomes invalid. This
