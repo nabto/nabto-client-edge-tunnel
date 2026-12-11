@@ -210,6 +210,16 @@ class TcpTunnel {
     virtual std::shared_ptr<FutureVoid> close() = 0;
 };
 
+// Experimental: UDP tunnels are declared in nabto_client_experimental.h and
+// can change without notice.
+class UdpTunnel {
+ public:
+    virtual ~UdpTunnel() {};
+    virtual uint16_t getLocalPort() = 0;
+    virtual std::shared_ptr<FutureVoid> open(const std::string& service, uint16_t localPort) = 0;
+    virtual std::shared_ptr<FutureVoid> close() = 0;
+};
+
 class ConnectionEventsCallback {
  public:
     static int CLOSED();
@@ -262,6 +272,7 @@ class Connection {
     virtual std::shared_ptr<FutureVoid> close() = 0;
     virtual std::shared_ptr<Coap> createCoap(const std::string& method, const std::string& path) = 0;
     virtual std::shared_ptr<TcpTunnel> createTcpTunnel() = 0;
+    virtual std::shared_ptr<UdpTunnel> createUdpTunnel() = 0;
     virtual std::shared_ptr<FutureVoid> passwordAuthenticate(const std::string& username, const std::string& password) = 0;
 };
 

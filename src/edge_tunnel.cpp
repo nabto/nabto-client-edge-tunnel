@@ -43,6 +43,23 @@ Example usage based on ssh:
  2. Create a tunnel to the SSH service on the device. edge_tunnel_client --service ssh --local-port <port>
  3. Connect to the SSH server through the tunnel. On the client side: ssh 127.0.0.1 -p <port>.
     A SSH connection is now opened to the ssh server running on the device.
+
+EXPERIMENTAL: UDP tunnels
+
+Nabto Edge UDP tunnels and the --experimental-udp option are an
+experimental feature. The option, its behavior and the protocol behind it
+can change or be removed in a future release without notice.
+
+With --experimental-udp the client tunnels UDP instead of TCP and is used
+with a udp tunnel device application.
+  --pair-local --experimental-udp                    pairs with a udp tunnel
+                                                     device on the local network.
+  --experimental-udp --services                      lists the UDP services of
+                                                     the device.
+  --experimental-udp --service <service>[:<port>]    opens a UDP tunnel.
+UDP packets sent to 127.0.0.1:<port> reach the service on the device side
+and the replies come back to the sender. Like UDP itself the tunnel can
+lose and reorder packets.
 )";
 
 void PrintGeneralHelp() { std::cout << generalHelp << std::endl; }
@@ -221,12 +238,20 @@ createConnection(std::shared_ptr<nabto::client::Context> context,
   return connection;
 }
 
+// The udp tunnel CoAP API (experimental) mirrors the tcp tunnel one: The
+// services are found below /experimental/udp-tunnels instead of
+// /tcp-tunnels.
+static std::string services_path(bool udp) {
+  return udp ? "/experimental/udp-tunnels/services" : "/tcp-tunnels/services";
+}
+
 static void get_service(std::shared_ptr<nabto::client::Connection> connection,
-                        const std::string &service);
+                        const std::string &service, bool udp);
 static void print_service(const nlohmann::json &service);
 
-bool list_services(std::shared_ptr<nabto::client::Connection> connection) {
-  auto coap = connection->createCoap("GET", "/tcp-tunnels/services");
+bool list_services(std::shared_ptr<nabto::client::Connection> connection,
+                   bool udp) {
+  auto coap = connection->createCoap("GET", services_path(udp));
   coap->execute()->waitForResult();
   if (coap->getResponseStatusCode() == 205 &&
       coap->getResponseContentFormat() ==
@@ -234,10 +259,12 @@ bool list_services(std::shared_ptr<nabto::client::Connection> connection) {
     auto cbor = coap->getResponsePayload();
     auto data = json::from_cbor(cbor);
     if (data.is_array()) {
-      std::cout << "Available services ..." << std::endl;
+      std::cout << (udp ? "Available UDP services ..."
+                        : "Available services ...")
+                << std::endl;
       try {
         for (auto s : data) {
-          get_service(connection, s.get<std::string>());
+          get_service(connection, s.get<std::string>(), udp);
         }
       } catch (std::exception &e) {
         std::cerr << "Failed to get services: " << e.what() << std::endl;
@@ -246,14 +273,17 @@ bool list_services(std::shared_ptr<nabto::client::Connection> connection) {
     }
     return true;
   } else {
-    std::cerr << "could not get list of services" << std::endl;
+    std::cerr << (udp ? "could not get list of UDP services"
+                      : "could not get list of services")
+              << std::endl;
     return false;
   }
 }
 
 void get_service(std::shared_ptr<nabto::client::Connection> connection,
-                 const std::string &service) {
-  auto coap = connection->createCoap("GET", "/tcp-tunnels/services/" + service);
+                 const std::string &service, bool udp) {
+  auto coap =
+      connection->createCoap("GET", services_path(udp) + "/" + service);
   coap->execute()->waitForResult();
   if (coap->getResponseStatusCode() == 205 &&
       coap->getResponseContentFormat() ==
@@ -304,6 +334,21 @@ bool split_in_service_and_port(const std::string &in, std::string &service,
   return true;
 }
 
+// Block until the connection is closed. Ctrl c closes the connection.
+static void
+wait_for_close(std::shared_ptr<nabto::client::Connection> connection) {
+  // wait for ctrl c
+  signal(SIGINT, &signalHandler);
+
+  auto closeListener = std::make_shared<CloseListener>();
+  connection->addEventsListener(closeListener);
+  connection_ = connection;
+
+  closeListener->waitForClose();
+  connection->removeEventsListener(closeListener);
+  connection_.reset();
+}
+
 bool tcptunnel(std::shared_ptr<nabto::client::Connection> connection,
                std::vector<std::string> services) {
   std::vector<std::shared_ptr<nabto::client::TcpTunnel>> tunnels;
@@ -331,16 +376,39 @@ bool tcptunnel(std::shared_ptr<nabto::client::Connection> connection,
     tunnels.push_back(tunnel);
   }
 
-  // wait for ctrl c
-  signal(SIGINT, &signalHandler);
+  wait_for_close(connection);
+  return true;
+}
 
-  auto closeListener = std::make_shared<CloseListener>();
-  connection->addEventsListener(closeListener);
-  connection_ = connection;
+// Experimental: The udp counterpart of tcptunnel.
+bool udptunnel(std::shared_ptr<nabto::client::Connection> connection,
+               std::vector<std::string> services) {
+  std::vector<std::shared_ptr<nabto::client::UdpTunnel>> tunnels;
 
-  closeListener->waitForClose();
-  connection->removeEventsListener(closeListener);
-  connection_.reset();
+  for (auto serviceAndPort : services) {
+    std::string service;
+    uint16_t localPort;
+    if (!split_in_service_and_port(serviceAndPort, service, localPort)) {
+      return false;
+    }
+
+    std::shared_ptr<nabto::client::UdpTunnel> tunnel;
+    try {
+      tunnel = connection->createUdpTunnel();
+      tunnel->open(service, localPort)->waitForResult();
+    } catch (std::exception &e) {
+      std::cout << "Failed to open a UDP tunnel to " << serviceAndPort
+                << " error: " << e.what() << std::endl;
+      return false;
+    }
+
+    std::cout << "UDP Tunnel opened for the service " << service
+              << " listening on the local UDP endpoint 127.0.0.1:"
+              << tunnel->getLocalPort() << std::endl;
+    tunnels.push_back(tunnel);
+  }
+
+  wait_for_close(connection);
   return true;
 }
 
@@ -413,6 +481,14 @@ int main(int argc, char **argv) {
       "ssh service and listen for connections to it on the local TCP port 4242",
       cxxopts::value<std::vector<std::string>>(services));
 
+  options.add_options("UDP Tunnelling (EXPERIMENTAL)")(
+      "experimental-udp",
+      "EXPERIMENTAL, can change or be removed without notice. Use UDP "
+      "tunnels instead of TCP tunnels. --services lists the UDP services of "
+      "the device, --service <service>[:<port>] creates a UDP tunnel to the "
+      "service and listens on the local UDP port and --pair-local scans for "
+      "udp tunnel devices. Other options are not affected.");
+
   try {
     auto result = options.parse(argc, argv);
     if (result.count("help")) {
@@ -463,8 +539,10 @@ int main(int argc, char **argv) {
     context->setLogger(std::make_shared<MyLogger>());
     context->setLogLevel(result["log-level"].as<std::string>());
 
+    bool udp = result.count("experimental-udp") > 0;
+
     if (result.count("pair-local")) {
-      if (!interactive_pair(context)) {
+      if (!interactive_pair(context, udp ? "udptunnel" : "tcptunnel")) {
         return 1;
       }
       return 0;
@@ -517,9 +595,10 @@ int main(int argc, char **argv) {
 
       bool status = false;
       if (result.count("services")) {
-        status = list_services(connection);
+        status = list_services(connection, udp);
       } else if (result.count("service")) {
-        status = tcptunnel(connection, services);
+        status = udp ? udptunnel(connection, services)
+                     : tcptunnel(connection, services);
       } else if (result.count("users")) {
         status = IAM::list_users(connection);
       } else if (result.count("roles")) {

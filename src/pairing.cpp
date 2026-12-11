@@ -152,10 +152,10 @@ static bool password_invite_pair(std::shared_ptr<nabto::client::Connection> conn
     return password_invite_pair_password(connection, username, password);
 }
 
-bool interactive_pair(std::shared_ptr<nabto::client::Context> Context)
+bool interactive_pair(std::shared_ptr<nabto::client::Context> Context, const std::string& mdnsSubtype)
 {
     std::cout << "Scanning for local devices for 2 seconds." << std::endl;
-    auto devices = nabto::examples::common::Scanner::scan(Context, std::chrono::milliseconds(2000), "tcptunnel");
+    auto devices = nabto::examples::common::Scanner::scan(Context, std::chrono::milliseconds(2000), mdnsSubtype);
     if (devices.size() == 0) {
         std::cout << "Did not find any local devices, is the device on the same local network as the client?" << std::endl;
         return false;

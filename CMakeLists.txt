@@ -16,18 +16,28 @@ add_custom_target(GENERATE_VERSION ALL
   ${CMAKE_CURRENT_SOURCE_DIR}/version.cmake
   )
 
+# The directory the Nabto Edge Client library is taken from. The default is
+# the library checked in for the platform, override it with
+# -DNABTO_CLIENT_LIB_DIR=<dir> to build with another client library.
+if(WIN32)
+    set(NABTO_CLIENT_DEFAULT_LIB_DIR ${CMAKE_SOURCE_DIR}/lib/windows-x86_64)
+elseif(UNIX AND NOT APPLE)
+    set(NABTO_CLIENT_DEFAULT_LIB_DIR ${CMAKE_SOURCE_DIR}/lib/linux-x86_64)
+elseif(APPLE)
+    set(NABTO_CLIENT_DEFAULT_LIB_DIR ${CMAKE_SOURCE_DIR}/lib/macos-universal)
+endif()
+set(NABTO_CLIENT_LIB_DIR ${NABTO_CLIENT_DEFAULT_LIB_DIR} CACHE PATH
+    "Directory with the Nabto Edge Client library to link with and install")
+
 if(WIN32)
     include(InstallRequiredSystemLibraries)
 
-    set(NABTO_CLIENT_LIB_DIR ${CMAKE_SOURCE_DIR}/lib/windows-x86_64)
     link_directories(${NABTO_CLIENT_LIB_DIR})
 elseif(UNIX AND NOT APPLE)
-    set(NABTO_CLIENT_LIB_DIR ${CMAKE_SOURCE_DIR}/lib/linux-x86_64)
     add_library(nabto_client SHARED IMPORTED)
     set_target_properties(nabto_client PROPERTIES IMPORTED_LOCATION ${NABTO_CLIENT_LIB_DIR}/libnabto_client.so)
     set(CMAKE_INSTALL_RPATH $ORIGIN)
 elseif(APPLE)
-    set(NABTO_CLIENT_LIB_DIR ${CMAKE_SOURCE_DIR}/lib/macos-universal)
     link_directories(${NABTO_CLIENT_LIB_DIR})
 endif()
 
