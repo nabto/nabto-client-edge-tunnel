@@ -472,6 +472,42 @@ private:
   NabtoClient *context_;
 };
 
+class UdpTunnelImpl : public UdpTunnel {
+public:
+  UdpTunnelImpl(NabtoClient *context, NabtoClientConnection *connection)
+      : context_(context) {
+    udpTunnel_ = nabto_client_udp_tunnel_new(connection);
+  }
+  virtual ~UdpTunnelImpl() { nabto_client_udp_tunnel_free(udpTunnel_); };
+  virtual std::shared_ptr<FutureVoid> open(const std::string &service,
+                                           uint16_t localPort) {
+    auto future = std::make_shared<FutureVoidImpl>(context_);
+    nabto_client_udp_tunnel_open(udpTunnel_, future->getFuture(),
+                                 service.c_str(), localPort);
+    return future;
+  }
+
+  virtual std::shared_ptr<FutureVoid> close() {
+    auto future = std::make_shared<FutureVoidImpl>(context_);
+    nabto_client_udp_tunnel_close(udpTunnel_, future->getFuture());
+    return future;
+  }
+
+  virtual uint16_t getLocalPort() {
+    uint16_t localPort;
+    NabtoClientError ec =
+        nabto_client_udp_tunnel_get_local_port(udpTunnel_, &localPort);
+    if (ec) {
+      throw NabtoException(ec);
+    }
+    return localPort;
+  }
+
+private:
+  NabtoClientUdpTunnel *udpTunnel_;
+  NabtoClient *context_;
+};
+
 class ConnectionImpl;
 
 class ConnectionEventsListenerImpl
@@ -729,6 +765,10 @@ public:
 
   std::shared_ptr<TcpTunnel> createTcpTunnel() {
     return std::make_shared<TcpTunnelImpl>(context_, connection_);
+  }
+
+  std::shared_ptr<UdpTunnel> createUdpTunnel() {
+    return std::make_shared<UdpTunnelImpl>(context_, connection_);
   }
 
   std::shared_ptr<FutureVoid>
