@@ -11,11 +11,6 @@ cmake --build . --config Release --target install
 ../_install/edge_tunnel_client --help
 ```
 
-Note: The client libraries checked in under `lib/` do not have UDP tunnels
-yet, so the build above fails when linking. See
-[UDP Tunnels (experimental)](#udp-tunnels-experimental) for how to build
-with another client library.
-
 The Nabto Client Edge Tunnel is now ready to pair with a TCP Tunnel
 Device. For a step-by-step guide on how to pair with a device see
 our
@@ -68,16 +63,3 @@ edge_tunnel_client --experimental-udp --service <service>:<port>
     is used. The option can be given several times.
 
 Without `--experimental-udp` the client works as before.
-
-The client libraries checked in under `lib/` are older than UDP tunnels
-and do not have the UDP tunnel functions, so this version of the client
-does not link with them. Build with a Nabto Edge Client library which has
-UDP tunnels:
-
-```
-mkdir _build
-cd _build
-cmake -DCMAKE_INSTALL_PREFIX=../_install -DNABTO_CLIENT_LIB_DIR=<directory with the client library> ..
-cmake --build . --config Release --target install
-../_install/edge_tunnel_client --help
-```
